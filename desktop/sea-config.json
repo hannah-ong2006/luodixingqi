@@ -1,0 +1,10 @@
+{
+  "main": "desktop/bundle.cjs",
+  "output": "desktop/sea-prep.blob",
+  "disableExperimentalSEAWarning": true,
+  "useSnapshot": false,
+  "useCodeCache": false,
+  "assets": {
+    "dist.tar.gz": "desktop/dist.tar.gz"
+  }
+}

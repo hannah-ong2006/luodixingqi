@@ -1,0 +1,19 @@
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+desktop/*.tar.gz
+desktop/*.blob
+desktop/out/
+*.tsbuildinfo
+
+# 服务器数据：账号散列、进度、证书照片，绝不入库
+server/data/
+
+# 日志与系统文件
+*.log
+.DS_Store
+Thumbs.db
+
+# 资料库里的第三方材料不随仓库分发（约 190 MB），本地跑通时自行放回
+public/files/
