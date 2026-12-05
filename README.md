@@ -6,7 +6,6 @@
 ## 跑起来
 
 ```bash
-cd app
 npm install      # 只需要第一次
 npm run dev      # 打开 http://localhost:5173
 ```
@@ -14,7 +13,7 @@ npm run dev      # 打开 http://localhost:5173
 打包：
 
 ```bash
-npm run build    # 产物在 app/dist
+npm run build    # 产物在 dist/
 npm run preview  # 本地预览打包结果
 ```
 
