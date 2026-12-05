@@ -637,7 +637,16 @@ async function ensureAdmin(name) {
   console.log(`管理员账号已就位：「${name}」。全系统只有这一个管理员，注册只能得到普通账号。`)
 }
 
-if (INIT_ADMIN) await ensureAdmin(INIT_ADMIN)
+/** 设了 --init-admin 就先建管理员再开监听；不用顶层 await，桌面版要打成 cjs */
+const boot = () => {
+  if (!INIT_ADMIN) return startListening()
+  ensureAdmin(INIT_ADMIN)
+    .then(startListening)
+    .catch((e) => {
+      console.error('[管理员设置失败]', e?.message || e)
+      process.exit(1)
+    })
+}
 
 let listenPort = PORT
 
@@ -671,7 +680,11 @@ function onReady() {
     console.log(`  已有账号 ${db.users.length} 个，管理员：${admins.join('、')}`)
   } else {
     console.log(`  已有账号 ${db.users.length} 个；还没有管理员账号`)
-    console.log('  要设管理员：先停掉服务器，再运行 node server/server.mjs --init-admin 你的名字')
+    console.log(
+      DESKTOP
+        ? '  本机版不用管理员：账号与进度都在这一台电脑上'
+        : '  要设管理员：先停掉服务器，再运行 node server/server.mjs --init-admin 你的名字'
+    )
   }
 
   // 双击启动脚本 / exe 时顺手把浏览器打开
@@ -696,4 +709,4 @@ function startListening() {
   server.listen(listenPort, HOST, onReady)
 }
 
-startListening()
+boot()

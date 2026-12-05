@@ -161,9 +161,9 @@ async function handleApi(req, res, url) {
     const user = {
       id: newId(),
       name,
-      // 管理员全系统只有一个：已经有管理员了，谁注册都只是普通账号；
-      // 设了 FIRST_ADMIN 时，只有那个名字能成为第一个管理员
-      role: !db.users.some((u) => u.role === "admin") && (FIRST_ADMIN.length === 0 || name === FIRST_ADMIN) ? "admin" : "user",
+      // 注册永远只产出普通账号。管理员只能由服务器主人在启动时用 --init-admin 建，
+      // 所以谁先在页面上注册、或者抢注这个名字，都当不成管理员。
+      role: "user",
       hash: hashPassword(pass),
       disabled: false,
       createdAt: now,
@@ -416,6 +416,62 @@ function sendFile(file, res) {
   });
   import_node_fs.default.createReadStream(file).pipe(res);
 }
+function promptLine(text, hide) {
+  return new Promise((resolve) => {
+    const rl = import_node_readline.default.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    if (hide) rl._writeToOutput = () => {
+    };
+    rl.question(text, (ans) => {
+      rl.close();
+      if (hide) process.stdout.write("\n");
+      resolve(ans);
+    });
+  });
+}
+async function ensureAdmin(name) {
+  let pass = ADMIN_PASS;
+  if (!pass) {
+    if (!process.stdin.isTTY) {
+      console.error("\u6CA1\u7ED9\u5BC6\u7801\uFF1A\u52A0 --admin-pass \u4F60\u7684\u5BC6\u7801\uFF0C\u6216\u8005\u76F4\u63A5\u5728\u547D\u4EE4\u884C\u91CC\u8FD0\u884C\u4EE5\u4FBF\u624B\u52A8\u8F93\u5165");
+      process.exit(1);
+    }
+    process.stdout.write(`\u7ED9\u7BA1\u7406\u5458\u300C${name}\u300D\u8BBE\u7F6E\u5BC6\u7801\uFF1A`);
+    pass = await promptLine("", true);
+    process.stdout.write("\u518D\u8F93\u4E00\u6B21\uFF1A");
+    const again = await promptLine("", true);
+    if (pass !== again) {
+      console.error("\u4E24\u6B21\u8F93\u5165\u4E0D\u4E00\u6837\uFF0C\u7BA1\u7406\u5458\u6CA1\u6709\u6539\u52A8");
+      process.exit(1);
+    }
+  }
+  if (pass.length < 4) {
+    console.error("\u5BC6\u7801\u81F3\u5C11 4 \u4F4D");
+    process.exit(1);
+  }
+  const now = Date.now();
+  let u = db.users.find((x) => x.name === name);
+  if (u) {
+    u.hash = hashPassword(pass);
+    u.role = "admin";
+    u.disabled = false;
+    u.updatedAt = now;
+  } else {
+    u = {
+      id: newId(),
+      name,
+      role: "admin",
+      hash: hashPassword(pass),
+      disabled: false,
+      createdAt: now,
+      updatedAt: now,
+      progress: null,
+      progressAt: 0
+    };
+    db.users.push(u);
+  }
+  saveDb();
+  console.log(`\u7BA1\u7406\u5458\u8D26\u53F7\u5DF2\u5C31\u4F4D\uFF1A\u300C${name}\u300D\u3002\u5168\u7CFB\u7EDF\u53EA\u6709\u8FD9\u4E00\u4E2A\u7BA1\u7406\u5458\uFF0C\u6CE8\u518C\u53EA\u80FD\u5F97\u5230\u666E\u901A\u8D26\u53F7\u3002`);
+}
 function lanAddresses() {
   const real = [];
   const virtual = [];
@@ -440,8 +496,14 @@ function onReady() {
   console.log(embeddedFiles() ? "  \u7F51\u9875\u76EE\u5F55\uFF1A\u5DF2\u6253\u5305\u5728\u672C\u7A0B\u5E8F\u91CC" : `  \u7F51\u9875\u76EE\u5F55\uFF1A${STATIC_DIR}`);
   console.log(`  \u6570\u636E\u76EE\u5F55\uFF1A${DATA_DIR}`);
   const admins = db.users.filter((u) => u.role === "admin").map((u) => u.name);
-  console.log(`  \u5DF2\u6709\u8D26\u53F7 ${db.users.length} \u4E2A${admins.length ? `\uFF0C\u7BA1\u7406\u5458\uFF1A${admins.join("\u3001")}` : "\uFF1B\u7B2C\u4E00\u4E2A\u6CE8\u518C\u7684\u8D26\u53F7\u4F1A\u6210\u4E3A\u7BA1\u7406\u5458"}`);
-  if (FIRST_ADMIN) console.log(`  \u7BA1\u7406\u5458\u8D26\u53F7\u9501\u5B9A\u4E3A\u300C${FIRST_ADMIN}\u300D\uFF1A\u522B\u4EBA\u5148\u6CE8\u518C\u4E5F\u53EA\u662F\u666E\u901A\u8D26\u53F7`);
+  if (admins.length) {
+    console.log(`  \u5DF2\u6709\u8D26\u53F7 ${db.users.length} \u4E2A\uFF0C\u7BA1\u7406\u5458\uFF1A${admins.join("\u3001")}`);
+  } else {
+    console.log(`  \u5DF2\u6709\u8D26\u53F7 ${db.users.length} \u4E2A\uFF1B\u8FD8\u6CA1\u6709\u7BA1\u7406\u5458\u8D26\u53F7`);
+    console.log(
+      DESKTOP ? "  \u672C\u673A\u7248\u4E0D\u7528\u7BA1\u7406\u5458\uFF1A\u8D26\u53F7\u4E0E\u8FDB\u5EA6\u90FD\u5728\u8FD9\u4E00\u53F0\u7535\u8111\u4E0A" : "  \u8981\u8BBE\u7BA1\u7406\u5458\uFF1A\u5148\u505C\u6389\u670D\u52A1\u5668\uFF0C\u518D\u8FD0\u884C node server/server.mjs --init-admin \u4F60\u7684\u540D\u5B57"
+    );
+  }
   if (AUTO_OPEN) {
     const url = `http://127.0.0.1:${listenPort}`;
     const cmd = process.platform === "win32" ? "cmd" : process.platform === "darwin" ? "open" : "xdg-open";
@@ -461,7 +523,7 @@ function startListening() {
   });
   server.listen(listenPort, HOST, onReady);
 }
-var import_node_http, import_node_fs, import_node_path, import_node_crypto, import_node_os, import_node_child_process, import_node_url, import_meta, HERE, args, argOf, PORT, HOST, DATA_DIR, FIND_PORT, AUTO_OPEN, STATIC_DIR, USERS_FILE, PHOTO_DIR, SESSION_FILE, SESSION_DAYS, DESKTOP, FIRST_ADMIN, db, saveDb, sessions, saveSessions, newId, photoPath, publicUser, req0Protocol, hits, NAME_MAX, cleanName, MIME, EMBEDDED_FILES, embeddedFiles, server, listenPort;
+var import_node_http, import_node_fs, import_node_path, import_node_crypto, import_node_os, import_node_readline, import_node_child_process, import_node_url, import_meta, HERE, args, argOf, PORT, HOST, DATA_DIR, FIND_PORT, AUTO_OPEN, STATIC_DIR, USERS_FILE, PHOTO_DIR, SESSION_FILE, SESSION_DAYS, DESKTOP, INIT_ADMIN, ADMIN_PASS, db, saveDb, sessions, saveSessions, newId, photoPath, publicUser, req0Protocol, hits, NAME_MAX, cleanName, MIME, EMBEDDED_FILES, embeddedFiles, server, boot, listenPort;
 var init_server = __esm({
   "server/server.mjs"() {
     "use strict";
@@ -470,6 +532,7 @@ var init_server = __esm({
     import_node_path = __toESM(require("node:path"), 1);
     import_node_crypto = __toESM(require("node:crypto"), 1);
     import_node_os = __toESM(require("node:os"), 1);
+    import_node_readline = __toESM(require("node:readline"), 1);
     import_node_child_process = require("node:child_process");
     import_node_url = require("node:url");
     import_meta = {};
@@ -496,7 +559,10 @@ var init_server = __esm({
     SESSION_FILE = import_node_path.default.join(DATA_DIR, "sessions.json");
     SESSION_DAYS = 30;
     DESKTOP = process.env.LJSQ_DESKTOP === "1";
-    FIRST_ADMIN = String(argOf("--first-admin", process.env.FIRST_ADMIN || "")).trim();
+    INIT_ADMIN = String(
+      argOf("--init-admin", argOf("--first-admin", process.env.LJSQ_ADMIN || ""))
+    ).trim();
+    ADMIN_PASS = String(argOf("--admin-pass", process.env.LJSQ_ADMIN_PASS || ""));
     import_node_fs.default.mkdirSync(DATA_DIR, { recursive: true });
     db = loadJSON(USERS_FILE, { v: 1, users: [], notes: [] });
     if (!Array.isArray(db.users)) db.users = [];
@@ -556,8 +622,15 @@ var init_server = __esm({
         if (!res.headersSent) send(res, 500, { error: "\u670D\u52A1\u5668\u51FA\u9519\u4E86" });
       }
     });
+    boot = () => {
+      if (!INIT_ADMIN) return startListening();
+      ensureAdmin(INIT_ADMIN).then(startListening).catch((e) => {
+        console.error("[\u7BA1\u7406\u5458\u8BBE\u7F6E\u5931\u8D25]", e?.message || e);
+        process.exit(1);
+      });
+    };
     listenPort = PORT;
-    startListening();
+    boot();
   }
 });
 
